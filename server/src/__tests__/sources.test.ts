@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import http from 'node:http';
+import { once } from 'node:events';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Collector } from '../lib/collector.js';
+import { getJson, httpRequest } from '../lib/http.js';
+import { probeService } from '../probes.js';
 import {
   normalizeContainers,
   normalizeFs,
@@ -8,7 +13,7 @@ import {
 import type { FsEntry } from '../sources/provider.js';
 import { buildPools, buildStorage, buildVolumes } from '../sources/storage.js';
 import { parseWeeklyQuota } from '../sources/usage.js';
-import { config } from './support/core.js';
+import { config, servicesFile } from './support/core.js';
 
 describe('glances normalisation', () => {
   it('parses uptime formats', () => {
@@ -305,5 +310,181 @@ describe('parseWeeklyQuota', () => {
     expect(() =>
       parseWeeklyQuota({ ...fresh, updated_at: undefined }, { maxAgeMinutes: 30 }, now),
     ).toThrow(/updated_at/);
+  });
+});
+
+describe('probe HTTP responses', () => {
+  async function serve(
+    handler: http.RequestListener,
+    check: (url: string) => Promise<void>,
+  ): Promise<void> {
+    const server = http.createServer(handler);
+    try {
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const address = server.address() as { port: number };
+      await check(`http://127.0.0.1:${address.port}/`);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }
+
+  const service = (url: string, okStatus?: number[]) =>
+    servicesFile([{ id: 'page', name: 'Page', probe: { url, okStatus } }]).services[0]!;
+
+  it('uses the status of a 200 response larger than 64 KB', async () => {
+    await serve(
+      (_, res) => res.end('x'.repeat(70 * 1024)),
+      async (url) => {
+        expect(await probeService(service(url))).toMatchObject({ ok: true, httpStatus: 200 });
+      },
+    );
+  });
+
+  it('returns at headers and closes an endless body', async () => {
+    let closed!: Promise<unknown>;
+    await serve(
+      (_, res) => {
+        closed = new Promise<void>((resolve) => res.once('close', () => resolve()));
+        res.writeHead(200);
+        res.flushHeaders();
+        // Deliberately never end the response.
+      },
+      async (url) => {
+        expect(await probeService(service(url))).toMatchObject({ ok: true, httpStatus: 200 });
+        await closed;
+      },
+    );
+  });
+
+  it('reports a large 503 response as HTTP 503', async () => {
+    await serve(
+      (_, res) => {
+        res.writeHead(503);
+        res.end('x'.repeat(70 * 1024));
+      },
+      async (url) => {
+        expect(await probeService(service(url))).toMatchObject({
+          ok: false,
+          httpStatus: 503,
+          error: 'HTTP 503',
+        });
+        expect(await probeService(service(url, [503]))).toMatchObject({
+          ok: true,
+          httpStatus: 503,
+        });
+      },
+    );
+  });
+
+  it('keeps redirects unfollowed and respects custom okStatus', async () => {
+    await serve(
+      (_, res) => {
+        res.writeHead(302, { location: '/elsewhere' });
+        res.end();
+      },
+      async (url) => {
+        expect(await probeService(service(url))).toMatchObject({ ok: true, httpStatus: 302 });
+        expect(await probeService(service(url, [200]))).toMatchObject({
+          ok: false,
+          httpStatus: 302,
+        });
+      },
+    );
+  });
+
+  it('still rejects JSON over maxBytes and allows the qBittorrent 8 MB limit', async () => {
+    const body = JSON.stringify({ value: 'x'.repeat(1100 * 1024) });
+    await serve(
+      (_, res) => res.end(body),
+      async (url) => {
+        await expect(getJson(url)).rejects.toThrow('response too large');
+        await expect(getJson(url, { maxBytes: 64 * 1024 })).rejects.toThrow('response too large');
+        await expect(getJson(url, { maxBytes: 8 * 1024 * 1024 })).resolves.toEqual(
+          JSON.parse(body),
+        );
+      },
+    );
+  });
+
+  it('aborts an in-flight HTTP request and releases its connection', async () => {
+    let closed!: Promise<unknown>;
+    let received!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      received = resolve;
+    });
+    await serve(
+      (_, res) => {
+        closed = new Promise<void>((resolve) => res.once('close', () => resolve()));
+        received();
+      },
+      async (url) => {
+        const controller = new AbortController();
+        const pending = httpRequest(url, { signal: controller.signal, timeoutMs: 100 });
+        const rejected = expect(pending).rejects.toThrow('ABORT_ERR');
+        await ready;
+        controller.abort();
+        await rejected;
+        await closed;
+      },
+    );
+  });
+});
+
+describe('collector timeout policies', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps cooperative cleanup in flight until it finishes before allowing another run', async () => {
+    vi.useFakeTimers();
+    let finish!: (value: number) => void;
+    let signal!: AbortSignal;
+    const run = vi.fn((currentSignal: AbortSignal) => {
+      signal = currentSignal;
+      return new Promise<number>((resolve) => {
+        finish = resolve;
+      });
+    });
+    const collector = new Collector({
+      id: 'probes',
+      label: 'Probes',
+      intervalMs: 100,
+      timeoutMs: 10,
+      cooperativeTimeout: true,
+      run,
+    });
+    const pending = collector.refresh();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(signal.aborted).toBe(true);
+    expect(collector.refresh()).toBe(pending);
+    expect(run).toHaveBeenCalledTimes(1);
+    finish(42);
+    await pending;
+    expect(collector.snapshot()).toMatchObject({ data: 42, error: null });
+    const second = collector.refresh();
+    expect(run).toHaveBeenCalledTimes(2);
+    finish(43);
+    await second;
+  });
+
+  it('preserves the last good value and timeout error for ordinary collectors', async () => {
+    vi.useFakeTimers();
+    const run = vi
+      .fn<() => Promise<number>>()
+      .mockResolvedValueOnce(42)
+      .mockImplementationOnce(() => new Promise(() => {}));
+    const collector = new Collector({
+      id: 'normal',
+      label: 'Normal',
+      intervalMs: 100,
+      timeoutMs: 10,
+      run,
+    });
+    await collector.refresh();
+    const pending = collector.refresh();
+    await vi.advanceTimersByTimeAsync(10);
+    await pending;
+    expect(collector.snapshot()).toMatchObject({ data: 42, error: 'timeout after 10 ms' });
+    expect(collector.consecutiveFailures).toBe(1);
   });
 });

@@ -9,6 +9,9 @@ export interface HttpOptions {
   timeoutMs?: number;
   insecureTls?: boolean;
   maxBytes?: number;
+  signal?: AbortSignal;
+  /** Resolve at headers and destroy the unread response (health probes only). */
+  headersOnly?: boolean;
 }
 
 export interface HttpResult {
@@ -63,9 +66,20 @@ export function httpRequest(url: string, opts: HttpOptions = {}): Promise<HttpRe
           ...headers,
         },
         timeout: timeoutMs,
+        signal: opts.signal,
         ...(insecureTls ? { rejectUnauthorized: false } : {}),
       },
       (res) => {
+        if (opts.headersOnly) {
+          resolve({
+            status: res.statusCode ?? 0,
+            body: '',
+            headers: res.headers,
+            latencyMs: Math.round(performance.now() - started),
+          });
+          res.destroy();
+          return;
+        }
         const chunks: Buffer[] = [];
         let size = 0;
         res.on('data', (chunk: Buffer) => {

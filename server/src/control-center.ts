@@ -209,7 +209,8 @@ export class ControlCenter implements ControlCenterApi {
           id: 'probes',
           label: t('alerts.sourceProbes'),
           intervalMs: 30_000,
-          run: () => probeAll(services.services, this.probeCollector?.value ?? {}),
+          cooperativeTimeout: true,
+          run: (signal) => probeAll(services.services, this.probeCollector?.value ?? {}, 6, signal),
         }),
       );
     }
