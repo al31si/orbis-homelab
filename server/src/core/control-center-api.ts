@@ -55,4 +55,6 @@ export interface ControlCenterApi {
 
   start(): void;
   stop(): void;
+  /** Persists pending alert state before shutdown. */
+  flush(): Promise<void>;
 }

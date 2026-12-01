@@ -81,6 +81,8 @@ export class PushService {
     const vapidStore = await JsonStore.open<Partial<VapidFile>>(
       path.join(opts.dataDir, 'vapid.json'),
       {},
+      0o600,
+      opts.log,
     );
     let keys = vapidStore.get();
     if (!keys.publicKey || !keys.privateKey) {
@@ -89,10 +91,18 @@ export class PushService {
       await vapidStore.flush();
       opts.log.info('generated new VAPID keypair');
     }
-    const subs = await JsonStore.open<SubscriptionsFile>(path.join(opts.dataDir, 'push.json'), {
-      subscriptions: [],
-    });
+    const subs = await JsonStore.open<SubscriptionsFile>(
+      path.join(opts.dataDir, 'push.json'),
+      { subscriptions: [] },
+      0o600,
+      opts.log,
+    );
     return new PushService(keys as VapidFile, subs, opts.log, opts, opts.subject);
+  }
+
+  /** Persists pending subscriptions before shutdown. */
+  flush(): Promise<void> {
+    return this.subs.flush();
   }
 
   get publicKey(): string {

@@ -101,5 +101,6 @@ export function createFakeCore(
     },
     start: () => undefined,
     stop: () => undefined,
+    flush: async () => undefined,
   };
 }
