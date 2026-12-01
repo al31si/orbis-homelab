@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as httpClient from '../lib/http.js';
 import type { AlertNotification } from '../core/types.js';
 import { ControlCenter } from '../control-center.js';
 import { createSecretResolver } from '../config/secrets.js';
@@ -259,5 +260,71 @@ describe('extension registration', () => {
     });
     center.reportExtensionFailure('demo', 'bad manifest');
     expect(diagnostics(center)).toEqual(['ext:healthy:ping']);
+  });
+});
+
+describe('probe deadlines during a wide outage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('keeps healthy results, aborts expired work, avoids overlap and eventually probes every service', async () => {
+    vi.useFakeTimers();
+    const started: string[] = [];
+    let active = 0;
+    let peak = 0;
+    let aborted = 0;
+    vi.spyOn(httpClient, 'httpRequest').mockImplementation((url, opts = {}) => {
+      started.push(url);
+      active += 1;
+      peak = Math.max(peak, active);
+      return new Promise((resolve, reject) => {
+        const finish = (cancelled: boolean) => {
+          active -= 1;
+          opts.signal?.removeEventListener('abort', abort);
+          if (cancelled) {
+            aborted += 1;
+            reject(new Error('deadline aborted'));
+          } else if (url.includes('healthy')) {
+            resolve({ status: 200, body: '', headers: {}, latencyMs: 1 });
+          } else {
+            reject(new Error('timeout after 5000 ms'));
+          }
+        };
+        const timer = setTimeout(() => finish(false), url.includes('healthy') ? 1 : 5000);
+        const abort = () => {
+          clearTimeout(timer);
+          finish(true);
+        };
+        opts.signal?.addEventListener('abort', abort, { once: true });
+      });
+    });
+    const services = Array.from({ length: 20 }, (_, i) => ({
+      id: i === 0 ? 'healthy' : `dead-${i}`,
+      name: `Service ${i}`,
+      probe: `http://${i === 0 ? 'healthy' : `dead-${i}`}.invalid/`,
+    }));
+    const { center } = await build({}, services);
+    center.start();
+    try {
+      await vi.advanceTimersByTimeAsync(15_000);
+      const views = center.services().data!;
+      expect(views.find((s) => s.id === 'healthy')?.probe?.ok).toBe(true);
+      expect(views.find((s) => s.id === 'dead-1')?.probe?.ok).toBe(false);
+      expect(views.find((s) => s.id === 'dead-19')?.probe).toBeNull();
+      expect(active).toBe(0);
+      expect(aborted).toBeGreaterThan(0);
+      const count = started.length;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(started).toHaveLength(count);
+      await vi.advanceTimersByTimeAsync(50_000);
+      expect(new Set(started).size).toBe(20);
+      expect(peak).toBeLessThanOrEqual(6);
+      expect(center.services().data?.find((s) => s.id === 'dead-1')?.state).toBe('down');
+    } finally {
+      center.stop();
+      await vi.advanceTimersByTimeAsync(15_000);
+    }
   });
 });

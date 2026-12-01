@@ -131,7 +131,7 @@ export class ControlCenter implements ControlCenterApi {
     private readonly opts: ControlCenterOptions,
     private readonly t: Translator,
     private readonly integrations: Integration[],
-    store: JsonStore<AlertState>,
+    private readonly store: JsonStore<AlertState>,
   ) {
     const { config, services } = opts;
     this.flags = deriveFeatures(config, services);
@@ -209,7 +209,8 @@ export class ControlCenter implements ControlCenterApi {
           id: 'probes',
           label: t('alerts.sourceProbes'),
           intervalMs: 30_000,
-          run: () => probeAll(services.services, this.probeCollector?.value ?? {}),
+          cooperativeTimeout: true,
+          run: (signal) => probeAll(services.services, this.probeCollector?.value ?? {}, 6, signal),
         }),
       );
     }
@@ -244,6 +245,8 @@ export class ControlCenter implements ControlCenterApi {
       JsonStore.open<AlertState>(
         path.join(opts.env.DATA_DIR, 'state.json'),
         structuredClone(EMPTY_ALERT_STATE),
+        0o600,
+        opts.log,
       ),
     ]);
     return new ControlCenter(opts, t, integrations, store);
@@ -274,6 +277,11 @@ export class ControlCenter implements ControlCenterApi {
   stop(): void {
     for (const c of this.allCollectors()) c.stop();
     clearInterval(this.evalTimer);
+  }
+
+  /** Persists pending alert state after collectors and the HTTP app have stopped. */
+  flush(): Promise<void> {
+    return this.store.flush();
   }
 
   /** Collectors that feed core data, in display order. */

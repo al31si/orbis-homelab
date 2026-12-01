@@ -6,7 +6,9 @@ export interface CollectorOptions<T> {
   label: string;
   intervalMs: number;
   timeoutMs?: number;
-  run: () => Promise<T>;
+  /** Opt in only when run aborts its work and resolves a partial value at the deadline. */
+  cooperativeTimeout?: boolean;
+  run: (signal: AbortSignal) => Promise<T>;
 }
 
 export type CollectorListener = (
@@ -23,7 +25,8 @@ export class Collector<T> {
   readonly label: string;
   readonly intervalMs: number;
   private readonly timeoutMs: number;
-  private readonly runFn: () => Promise<T>;
+  private readonly runFn: (signal: AbortSignal) => Promise<T>;
+  private readonly cooperativeTimeout: boolean;
   private data: T | null = null;
   private fetchedAt: number | null = null;
   private error: string | null = null;
@@ -39,6 +42,7 @@ export class Collector<T> {
     this.intervalMs = opts.intervalMs;
     this.timeoutMs = opts.timeoutMs ?? Math.min(opts.intervalMs, 15_000);
     this.runFn = opts.run;
+    this.cooperativeTimeout = opts.cooperativeTimeout ?? false;
   }
 
   snapshot(): Snapshot<T> {
@@ -98,8 +102,13 @@ export class Collector<T> {
   }
 
   private async execute(): Promise<void> {
+    const controller = new AbortController();
     try {
-      const value = await withTimeout(this.runFn(), this.timeoutMs);
+      const value = await withTimeout(
+        this.runFn(controller.signal),
+        this.timeoutMs,
+        this.cooperativeTimeout ? () => controller.abort() : undefined,
+      );
       const recovered = this.failures >= 2;
       this.data = value;
       this.fetchedAt = Date.now();
@@ -118,10 +127,13 @@ export class Collector<T> {
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms: number, onTimeout?: () => void): Promise<T> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timeout after ${ms} ms`)), ms);
+    timer = setTimeout(() => {
+      if (onTimeout) onTimeout();
+      else reject(new Error(`timeout after ${ms} ms`));
+    }, ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
