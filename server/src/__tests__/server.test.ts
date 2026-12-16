@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Session } from '../../../shared/api.js';
 import { ExtensionHost } from '../extensions/host.js';
 import { createTranslator } from '../i18n/index.js';
+import { ControlCenter } from '../control-center.js';
+import { servicesFile, silentLog } from './support/core.js';
 import { PushService } from '../push.js';
 import { buildApp } from '../server.js';
 import { type FakeCore, createFakeCore } from './helpers/fake-core.js';
@@ -472,6 +474,42 @@ describe('response scope (what a client may keep)', () => {
   });
   const scopeOf = async (app: FastifyInstance, url: string, init: object = {}) =>
     (await app.inject({ url, ...init })).headers['x-orbis-scope'];
+
+  it.each([
+    ['limited', {}, {}],
+    ['trusted-network', trusted, {}],
+    ['identity-proxy allowed', proxyConfig, as('me@example.com')],
+    ['identity-proxy unknown', proxyConfig, as('unknown@example.com')],
+    ['identity-proxy no identity', proxyConfig, {}],
+  ])('exposes LAN exactly alongside the shared service URL for %s', async (_name, cfg, request) => {
+    const instance = createInstance();
+    const config = makeConfig({ ...cfg, lan: { address: '192.168.1.3' } });
+    const center = await ControlCenter.create({
+      env: instance.env,
+      config,
+      services: servicesFile([
+        {
+          id: 'media',
+          name: 'Media',
+          url: 'https://media.example.com',
+          lanUrl: 'http://{lan}:8096',
+        },
+      ]),
+      secrets: async () => undefined,
+      log: silentLog,
+      onNotification: () => undefined,
+    });
+    const core = createFakeCore();
+    core.services = () => center.services();
+    const { app } = await start({ instance, config, core });
+    const response = await app.inject({ url: '/api/services', ...request });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['x-orbis-scope']).toBe('shared');
+    expect(response.json().data[0]).toMatchObject({
+      url: 'https://media.example.com',
+      lan: { url: 'http://192.168.1.3:8096', stale: false, updatedAt: null },
+    });
+  });
 
   it('marks the routes that ignore who asks as shared, whatever the access level', async () => {
     const core = createFakeCore({ features: { system: true, containers: true, storage: true } });

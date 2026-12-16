@@ -87,6 +87,9 @@ export const services: Localized<typeof ref> = {
   'services.detail.favoriteRemove': 'Remove from favorites',
   'services.detail.open': 'Open',
   'services.detail.copy': 'Copy address',
+  'services.detail.copyLan': 'Copy home address',
+  'services.detail.lan': 'At home',
+  'services.detail.lanStale': (p) => `Not updated for ${p.age}`,
   'services.detail.noUi': 'This service has no web interface to open.',
 
   'services.status.title': 'Status',

@@ -364,6 +364,14 @@ export interface ServiceProbeResult {
   error: string | null;
 }
 
+export interface ServiceLanAddress {
+  url: string;
+  /** The host report is older than ten minutes; the URL remains usable. */
+  stale: boolean;
+  /** Host-reported ISO time; null for static addresses or reports without a timestamp. */
+  updatedAt: string | null;
+}
+
 export interface ServiceView {
   id: string;
   name: string;
@@ -379,6 +387,8 @@ export interface ServiceView {
    * itself was opened on (so links work over LAN, Tailscale IP or MagicDNS). Null: no UI.
    */
   url: string | null;
+  /** Resolved home-network address, exposed under the same access rules as `url`. */
+  lan?: ServiceLanAddress;
   state: ServiceState;
   /**
    * False when the service has neither containers nor a probe: its `unknown` state means

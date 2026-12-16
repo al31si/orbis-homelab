@@ -1,6 +1,4 @@
 import { useCallback } from 'react';
-import type { ServiceView } from '@shared/api';
-import { resolveServiceUrl } from '@/lib/links';
 import { t } from '@/i18n';
 import { useToast } from '@/ui/Toast';
 
@@ -29,19 +27,17 @@ async function writeClipboard(text: string): Promise<boolean> {
   }
 }
 
-/** Copies a service's resolved address and confirms with a toast. */
-export function useCopyAddress(): (service: Pick<ServiceView, 'name' | 'url'>) => Promise<void> {
+/** Copies any resolved address and confirms with a toast. */
+export function useCopyAddress(): (address: string, name: string) => Promise<void> {
   const toast = useToast();
   return useCallback(
-    async (service) => {
-      const address = resolveServiceUrl(service.url);
-      if (address === null) return;
+    async (address, name) => {
       const copied = await writeClipboard(address);
       toast.show(
         copied
           ? {
               id: 'copy-address',
-              message: t('services.copied', { name: service.name }),
+              message: t('services.copied', { name }),
               tone: 'ok',
             }
           : { id: 'copy-address', message: t('services.copyFailed', { address }), tone: 'crit' },

@@ -3,9 +3,55 @@ import * as httpClient from '../lib/http.js';
 import type { AlertNotification } from '../core/types.js';
 import { ControlCenter } from '../control-center.js';
 import { createSecretResolver } from '../config/secrets.js';
-import { config, servicesFile, silentLog, tempDir } from './support/core.js';
+import { config, servicesFile, silentLog, tempDir, writeFile } from './support/core.js';
 
 const GLANCES = { type: 'glances', url: 'http://glances.invalid:61208' };
+
+describe('service home addresses', () => {
+  const catalog = [
+    { id: 'media', name: 'Media', url: 'https://media.example.com', lanUrl: 'http://{lan}:8096' },
+  ];
+
+  it('attaches only the declared service LAN URLs', async () => {
+    const { center } = await build({ lan: { address: '192.168.1.3' } }, [
+      ...catalog,
+      { id: 'wiki', name: 'Wiki' },
+    ]);
+    expect(center.services().data?.[0]).toMatchObject({
+      url: 'https://media.example.com',
+      lan: { url: 'http://192.168.1.3:8096', stale: false, updatedAt: null },
+    });
+    expect(center.services().data?.[1]).not.toHaveProperty('lan');
+    expect(JSON.stringify(center.overview())).not.toContain('192.168.1.3');
+    expect(JSON.stringify(center.app())).not.toContain('192.168.1.3');
+    expect(
+      JSON.stringify(center.diagnostics([], { enabled: false, subscriptions: 0 })),
+    ).not.toContain('192.168.1.3');
+  });
+
+  it('collects a file in the background without turning failures into service errors', async () => {
+    const addressFile = writeFile(tempDir(), 'lan.json', '{"address":"192.168.1.3"}');
+    const { center } = await build({ lan: { addressFile } }, catalog);
+    expect(center.services().data?.[0]).not.toHaveProperty('lan');
+    center.start();
+    try {
+      await vi.waitFor(() =>
+        expect(center.services().data?.[0]?.lan?.url).toBe('http://192.168.1.3:8096'),
+      );
+      expect(center.services().error).toBeNull();
+    } finally {
+      center.stop();
+    }
+    const missing = await build({ lan: { addressFile: '/missing/lan.json' } }, catalog);
+    missing.center.start();
+    try {
+      expect(missing.center.services().data?.[0]).not.toHaveProperty('lan');
+      expect(missing.center.services().error).toBeNull();
+    } finally {
+      missing.center.stop();
+    }
+  });
+});
 
 async function build(
   configInput: unknown = {},

@@ -41,6 +41,8 @@ services:
     category: media
     icon: jellyfin
     url: 'http://{host}:8096'
+    # Optional second address, shown as "At home" / "In casa". Requires `lan` in config.yaml.
+    # lanUrl: 'http://{lan}:8096'
     core: true
     containers: [jellyfin]
     probe:

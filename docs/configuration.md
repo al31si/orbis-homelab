@@ -78,6 +78,79 @@ Service names, descriptions, category labels and links are your text and are nev
 
 Optional. The `https://` address of the instance, if you have one (see [HTTPS](https.md)). It is only shown as a link in Settings → Installation to people who opened the plain-HTTP address. It is **not needed** to use or install the app, and not needed when you already open it over HTTPS: the app then works from whatever address the browser used. An `http://` value is accepted for older configurations but never offered (it cannot give a secure context); the server logs a line at startup to say so.
 
+### `lan`
+
+Optional second address for services on the home network. Choose exactly one source:
+
+```yaml
+lan:
+  addressFile: /lan/lan.json
+```
+
+Or use a static address (an IPv4 or IPv6 literal without brackets, or a hostname; no scheme, port or path):
+
+```yaml
+lan:
+  address: 192.168.1.3
+```
+
+Add an HTTP(S) URL template to each service that should offer a home address:
+
+```yaml
+# services.yaml
+services:
+  - id: media-server
+    name: Media server
+    url: https://media.example.com
+    lanUrl: 'http://{lan}:8096'
+```
+
+`lanUrl` requires the `lan` block. Its host must be `{lan}`; `{host}`, other placeholders and URL credentials are not allowed. Orbis substitutes the host address on the server and brackets IPv6 automatically, for example `http://[2001:db8::3]:8096`. The detail page shows **At home** (**In casa** in Italian), a link opening in a new tab and a Copy address button. This address follows the same visibility rules as the normal service `url`: currently the service catalog is shared with all viewers, including limited access. Only configure addresses you intend those viewers to see.
+
+The host writes a JSON file in this format:
+
+```json
+{
+  "address": "192.168.1.3",
+  "interface": "eno1",
+  "updatedAt": "2026-12-16T10:00:00Z"
+}
+```
+
+`address` is required and uses the same validation as the static value. `interface` is optional metadata. `updatedAt` is an optional ISO timestamp with a timezone; without it, freshness is unknown. A report older than ten minutes keeps its address, with a muted hint showing its age. A missing, unreadable or invalid file hides the home address and logs a warning only when the failure state changes; it does not break the service page. Orbis checks file metadata in the background every second and re-reads content every 30 seconds, or sooner if the file changes. Requests use the cached result and never wait for the file. YAML settings still require a restart.
+
+**Example host writer.** Docker bridge networks report container addresses, so run this script on the host. Save it as `/usr/local/bin/orbis-lan-report`, make it executable, and replace `eno1` with your LAN interface. It selects the first global IPv4 address from `ip -4 -o addr show` and replaces the report atomically. If the interface has no IPv4 address, the empty address hides the link until the next successful update.
+
+```sh
+#!/bin/sh
+set -eu
+iface=eno1
+dir=/var/lib/orbis-lan
+mkdir -p "$dir"
+address=$(ip -4 -o addr show dev "$iface" scope global |
+  awk 'NR == 1 { split($4, a, "/"); print a[1] }')
+updated_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+tmp=$(mktemp "$dir/.lan.XXXXXX")
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+printf '{"address":"%s","interface":"%s","updatedAt":"%s"}\n' \
+  "$address" "$iface" "$updated_at" > "$tmp"
+chmod 644 "$tmp"
+mv -f "$tmp" "$dir/lan.json"
+```
+
+Run once to create the report, then add this line to the host's root crontab to update it every minute:
+
+```cron
+* * * * * /usr/local/bin/orbis-lan-report
+```
+
+Bind-mount the **folder**, read-only, into Orbis; do not mount only `lan.json`. Atomic replacement changes the file's inode, so a single-file bind mount would keep showing the old file. The folder must be traversable and the report readable by the container's uid 1000.
+
+```yaml
+# Under services.orbis.volumes in compose.yaml:
+- /var/lib/orbis-lan:/lan:ro
+```
+
 ### `server`
 
 | Key    | Default | Meaning                                                                                                                                                      |
@@ -228,6 +301,7 @@ services:
 | `category`    | none      | Slug of a group; label and order come from `app.categories`                                                                                                                                                                                                                                 |
 | `icon`        | `generic` | Product key (for example `jellyfin`, `radarr`: the logo of the product, see [Service logos](brand-logos.md)) or a file name under `config/branding/icons/` (SVG or PNG). Without `icon`, a service whose `id`, `name` or integration is a known product gets its logo, any other a monogram |
 | `url`         | none      | Launch URL. `{host}` is replaced in the browser by the hostname the app was opened on. Without it the service has no link                                                                                                                                                                   |
+| `lanUrl`      | none      | HTTP(S) home-network URL template with `{lan}` as its host. Requires the top-level `lan` block; resolved live by the server, including IPv6 brackets. See [`lan`](#lan)                                                                                                                     |
 | `core`        | `false`   | An outage of a core service is critical (and pushed); otherwise it is a warning                                                                                                                                                                                                             |
 | `containers`  | `[]`      | Docker container names, main one first. Their state comes from the system provider. A container can belong to one service only                                                                                                                                                              |
 | `probe`       | none      | HTTP check made by Orbis Homelab, see below                                                                                                                                                                                                                                                 |
