@@ -23,6 +23,22 @@ async function problemsOf(files: Record<string, string>): Promise<string[]> {
 }
 
 describe('loadConfig', () => {
+  it('requires a LAN source when a service declares lanUrl', async () => {
+    const catalog = 'services:\n  - id: media\n    name: Media\n    lanUrl: http://{lan}:8096\n';
+    expect((await problemsOf({ 'services.yaml': catalog })).join('\n')).toMatch(
+      /services\[0\]\.lanUrl.*requires.*lan/,
+    );
+    const loaded = await loadConfig(
+      {
+        CONFIG_DIR: dirWith({
+          'config.yaml': 'lan:\n  address: 192.168.1.3\n',
+          'services.yaml': catalog,
+        }),
+      },
+      quiet,
+    );
+    expect(loaded.services.services[0]?.lanUrl).toBe('http://{lan}:8096');
+  });
   it('starts from defaults when nothing is configured (limited access, no sources, no services)', async () => {
     const { config, services } = await loadConfig({ CONFIG_DIR: dirWith({}) }, quiet);
     expect(config.access).toEqual({ mode: 'limited' });
@@ -115,6 +131,33 @@ describe('loadEnv', () => {
 });
 
 describe('configSchema', () => {
+  it.each(['192.168.1.3', '2001:db8::3', 'server', 'server.home.arpa'])(
+    'accepts LAN address %s',
+    (address) => {
+      expect(configSchema.safeParse({ lan: { address } }).success).toBe(true);
+    },
+  );
+
+  it('accepts a LAN address file', () => {
+    expect(configSchema.safeParse({ lan: { addressFile: '/lan/lan.json' } }).success).toBe(true);
+  });
+
+  it.each([
+    {},
+    { address: 'server', addressFile: '/lan/lan.json' },
+    { addressFile: '' },
+    { address: '' },
+    { address: 'http://server' },
+    { address: '192.168.1.999' },
+    { address: 'server:8096' },
+    { address: 'bad host' },
+    { address: '-server' },
+    { address: '[2001:db8::3]' },
+    { address: 'server/path' },
+    { address: 'server', typo: true },
+  ])('rejects invalid LAN block %j', (lan) => {
+    expect(configSchema.safeParse({ lan }).success).toBe(false);
+  });
   describe('product names', () => {
     const appOf = (input: unknown) => configSchema.parse(input).app;
 
@@ -272,6 +315,29 @@ describe('configSchema', () => {
 
 describe('servicesFileSchema', () => {
   const parse = (services: unknown[]) => servicesFileSchema.safeParse({ services });
+
+  it.each(['http://{lan}:8096', 'https://{lan}/jellyfin?x=1'])(
+    'accepts LAN template %s',
+    (lanUrl) => {
+      expect(parse([{ id: 'media', name: 'Media', lanUrl }]).success).toBe(true);
+    },
+  );
+
+  it.each([
+    'http://server:8096',
+    'ftp://{lan}:8096',
+    'http://{host}:8096/{lan}',
+    'http://{lan}:99999',
+    'http://{lan}/a b',
+    'http://server/{lan}',
+    'http://{lan}.{other}',
+    'http://user@{lan}:8096',
+    'http://[{lan}]:8096',
+    'http://lan.invalid',
+    'http://lan.invalid/{lan}',
+  ])('rejects invalid LAN template %s', (lanUrl) => {
+    expect(parse([{ id: 'media', name: 'Media', lanUrl }]).success).toBe(false);
+  });
 
   it('turns every probe form into one object', () => {
     const result = parse([

@@ -19,7 +19,8 @@
   grid-template-areas:
     'icon text star'
     'actions actions actions'
-    'address address address';
+    'address address address'
+    'lan lan lan';
   gap: var(--space-3) var(--space-4);
   align-items: start;
 }
@@ -117,13 +118,43 @@
   white-space: nowrap;
 }
 
+.lan {
+  grid-area: lan;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.lanAddress {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.lanLink {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lanStale {
+  color: var(--text-3);
+}
+
 @media (min-width: 700px) {
   .identity {
     grid-template-columns: auto minmax(0, max-content) auto minmax(0, 1fr);
     grid-template-areas:
       'icon text star .'
       '. actions actions actions'
-      '. address address address';
+      '. address address address'
+      '. lan lan lan';
     row-gap: var(--space-3);
   }
 

@@ -20,6 +20,10 @@ docker compose logs --tail 50 orbis
 
 `config.example.yaml` is only a reference (`diff config.example.yaml config/config.yaml` shows new options); your `config/` is never overwritten. Open the app on a device where it is installed: the service worker downloads the new app shell in the background and the app switches to it (reload or relaunch the app if it still shows the old version).
 
+## From 0.3.4 to 0.3.5
+
+Nothing to migrate: follow [Update with Compose](#update-with-compose) with `VERSION=0.3.5`. The optional `lan` block and the service key `lanUrl` add a home-network address to service pages ([release notes](release-notes/0.3.5.md), [configuration](configuration.md#lan)). Roll back with `ORBIS_VERSION=0.3.4` after removing `lan` and `lanUrl` from your configuration, which 0.3.4 rejects.
+
 ## From 0.3.3 to 0.3.4
 
 Nothing to migrate: follow [Update with Compose](#update-with-compose) with `VERSION=0.3.4`. State files are unchanged; service checks and state saving are more robust ([release notes](release-notes/0.3.4.md)). Roll back with `ORBIS_VERSION=0.3.3`.

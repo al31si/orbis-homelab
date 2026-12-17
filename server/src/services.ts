@@ -9,6 +9,7 @@ import type {
 import type { ServiceDef } from './config/schema.js';
 import type { T } from './i18n/index.js';
 import type { Integration } from './integrations/index.js';
+import type { LanResolver } from './lan.js';
 import { iconUrl } from './lib/icons.js';
 import type { ProbeMap } from './probes.js';
 import type { RawContainer } from './sources/provider.js';
@@ -26,6 +27,7 @@ export interface ServiceInputs {
   probes: ProbeMap;
   readings: IntegrationReading[];
   t: T;
+  lan?: LanResolver;
 }
 
 const STOPPED: ContainerState[] = ['exited', 'dead', 'paused', 'restarting'];
@@ -130,6 +132,7 @@ export function buildServiceViews(input: ServiceInputs): ServiceView[] {
 
     const present = live.filter((c): c is RawContainer => Boolean(c));
     const reading = readingByService.get(def.id);
+    const lan = input.lan?.resolve(def.lanUrl);
     let badges: Badge[] = [];
     let metrics: Metric[] = [];
     if (reading?.data) {
@@ -146,6 +149,7 @@ export function buildServiceViews(input: ServiceInputs): ServiceView[] {
       icon: def.icon,
       iconUrl: iconUrl(def.icon),
       url: def.url ?? null,
+      ...(lan ? { lan } : {}),
       state: verdict.state,
       monitored: def.containers.length > 0 || def.probe !== undefined,
       stateDetail: verdict.detail,

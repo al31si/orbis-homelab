@@ -95,6 +95,9 @@ export const services = defineMessages({
   'services.detail.favoriteRemove': 'Rimuovi dai preferiti',
   'services.detail.open': 'Apri',
   'services.detail.copy': 'Copia indirizzo',
+  'services.detail.lan': 'In casa',
+  'services.detail.copyLan': 'Copia indirizzo di casa',
+  'services.detail.lanStale': (p: { age: string }) => `Non aggiornato da ${p.age}`,
   'services.detail.noUi': 'Questo servizio non ha un’interfaccia web da aprire.',
 
   'services.status.title': 'Stato',

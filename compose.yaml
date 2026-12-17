@@ -3,7 +3,7 @@
 # Quick start (details in docs/install.md). Download this file, the example configuration and
 # .env.example from the SAME release as the image: they are versioned together.
 #
-#   VERSION=0.3.4          # the release you want to install
+#   VERSION=0.3.5          # the release you want to install
 #   BASE=https://raw.githubusercontent.com/al31si/orbis-homelab/v$VERSION
 #   mkdir -p orbis-homelab/config orbis-homelab/data && cd orbis-homelab
 #   curl -fsSLO $BASE/compose.yaml
@@ -44,6 +44,9 @@ services:
       # - ./extensions:/extensions:ro
       # Optional file secrets: mount them and reference them with `{ file: ... }` in the YAML.
       # - ./secrets:/run/secrets:ro
+      # Optional host LAN report (`lan.addressFile: /lan/lan.json` in config.yaml).
+      # Mount the DIRECTORY: atomic replacement of a single-file bind mount would stay invisible.
+      # - /var/lib/orbis-lan:/lan:ro
     read_only: true
     tmpfs:
       - /tmp

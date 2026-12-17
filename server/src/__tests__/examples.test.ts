@@ -253,6 +253,9 @@ describe('the optional blocks follow their own instructions', () => {
       'https://orbis.example.com',
     );
     expect((await enabled(['Listening port'])).config.server.port).toBe(3100);
+    expect((await enabled(['Home-network address'])).config.lan).toEqual({
+      addressFile: '/lan/lan.json',
+    });
     expect((await enabled(['Web Push notifications'])).config.push.enabled).toBe(true);
     expect((await enabled(['Quick links in Settings'])).config.links).toHaveLength(2);
     expect((await enabled(['Extensions'])).config.extensions).toHaveLength(1);
