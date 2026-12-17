@@ -1,6 +1,6 @@
 {
   "name": "orbis-homelab",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "type": "module",
   "description": "Orbis Homelab - self-hosted homelab control center (PWA + BFF)",
