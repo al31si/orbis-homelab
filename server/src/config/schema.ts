@@ -25,6 +25,34 @@ const httpUrl = z
 const cssColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'use a #rrggbb color');
 const envName = z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'use an UPPER_SNAKE_CASE variable name');
 
+/** Host only: never a URL, port, path or bracketed IPv6 address. Shared with the live file reader. */
+export const lanAddressSchema = z.string().refine((value) => {
+  if (isIP(value) !== 0) return !value.includes('%');
+  if (value.length > 253 || /^[\d.]+$/.test(value)) return false;
+  return value
+    .replace(/\.$/, '')
+    .split('.')
+    .every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label));
+}, 'must be an IPv4 or IPv6 literal or a hostname (without a scheme, port or path)');
+
+const lanSchema = z.union([
+  z.strictObject({ address: lanAddressSchema }),
+  z.strictObject({ addressFile: z.string().trim().min(1) }),
+]);
+
+const lanUrlSchema = z.string().refine((value) => {
+  if (!/^https?:\/\/\S+$/i.test(value)) return false;
+  if (!/^https?:\/\/\{lan\}(?::\d+)?(?:[/?#]|$)/i.test(value)) return false;
+  const substituted = value.replace('{lan}', 'lan.invalid');
+  if (/[{}]/.test(substituted)) return false;
+  try {
+    const url = new URL(substituted);
+    return url.hostname === 'lan.invalid' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}, 'must be an http(s) URL with {lan} as its host; {host} and other placeholders are not allowed');
+
 /** Where a secret comes from. The value itself never appears in configuration. */
 export const secretRefSchema = z.union([
   z.strictObject({ env: envName }),
@@ -254,6 +282,7 @@ export const configSchema = z
      * never offered. See `secureAddress`.
      */
     publicUrl: httpUrl.optional(),
+    lan: lanSchema.optional(),
     server: z.strictObject({ port: port.default(3100) }).default({ port: 3100 }),
     access: accessSchema,
     sources: sourcesSchema,
@@ -345,6 +374,8 @@ const serviceSchema = z
     icon: z.string().default('generic'),
     /** Launch URL. `{host}` is replaced client-side. Absent: the service has no UI to open. */
     url: z.string().min(1).optional(),
+    /** Home-network URL: the server replaces `{lan}` with the configured host address. */
+    lanUrl: lanUrlSchema.optional(),
     /** An outage of a core service is critical (and pushed); otherwise it is a warning. */
     core: z.boolean().default(false),
     /** Docker containers (primary first); their state comes from the system provider. */

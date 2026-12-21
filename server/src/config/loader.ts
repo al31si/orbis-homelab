@@ -111,9 +111,19 @@ async function readYaml<S extends z.ZodType>(
 /** References between the two files that the schemas cannot express. */
 function crossCheck(config: Config, services: ServicesFile): string[] {
   const ids = new Set(services.services.map((s) => s.id));
-  return config.app.defaultFavorites.flatMap((id, i) =>
+  const problems = config.app.defaultFavorites.flatMap((id, i) =>
     ids.has(id) ? [] : [`config.yaml: app.defaultFavorites[${i}]: unknown service "${id}"`],
   );
+  if (!config.lan) {
+    for (const [i, service] of services.services.entries()) {
+      if (service.lanUrl) {
+        problems.push(
+          `services.yaml: services[${i}].lanUrl: requires a \`lan\` block in config.yaml`,
+        );
+      }
+    }
+  }
+  return problems;
 }
 
 /**

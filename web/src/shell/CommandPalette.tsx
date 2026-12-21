@@ -261,7 +261,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       });
     } else if (item.id === 'action:copy' && copyTarget?.serviceId) {
       const service = services?.find((candidate) => candidate.id === copyTarget.serviceId);
-      if (service) void copyAddress(service);
+      const address = service && resolveServiceUrl(service.url);
+      if (service && address) void copyAddress(address, service.name);
     }
   }
 

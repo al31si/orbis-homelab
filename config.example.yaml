@@ -103,6 +103,13 @@ access:
 # # Installation. Only https:// addresses are offered; an http:// one is ignored.
 # publicUrl: https://orbis.example.com
 
+# ---- Optional: Home-network address ----
+# # Host-generated JSON, refreshed live without restarting Orbis. Mount its DIRECTORY read-only
+# # at /lan (see compose.yaml and docs/configuration.md for the host script).
+# # For a fixed IPv4, IPv6 or hostname, replace addressFile with: address: 192.168.1.3
+# lan:
+#   addressFile: /lan/lan.json
+
 # ---- Optional: Listening port ----
 # # Port inside the container (default 3100). Keep it equal to the container side of `ports:` in
 # # compose.yaml. The image healthcheck follows this value.

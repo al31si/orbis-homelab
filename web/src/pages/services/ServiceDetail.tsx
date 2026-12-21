@@ -3,9 +3,12 @@ import type { ServiceView } from '@shared/api';
 import { useFeatures } from '@/boot';
 import { useT } from '@/i18n';
 import { resolveServiceUrl } from '@/lib/links';
+import { formatDuration } from '@/lib/format';
+import { useNow } from '@/lib/useNow';
 import { toggleFavorite, usePrefs } from '@/lib/prefs';
 import { StatusDot } from '@/ui/Badge';
 import { Button } from '@/ui/Button';
+import { AppLink } from '@/ui/AppLink';
 import { IconButton } from '@/ui/IconButton';
 import { PageHeader } from '@/ui/Page';
 import { ServiceIcon } from '@/ui/ServiceIcon';
@@ -29,7 +32,9 @@ export function ServiceDetail({ service, fetchedAt, status }: ServiceDetailProps
   const features = useFeatures();
   const { favorites } = usePrefs();
   const copyAddress = useCopyAddress();
+  const now = useNow(60_000);
   const url = resolveServiceUrl(service.url);
+  const lan = service.lan;
   const favorite = favorites.includes(service.id);
   const tone = serviceTone(service);
   const detail =
@@ -76,7 +81,7 @@ export function ServiceDetail({ service, fetchedAt, status }: ServiceDetailProps
                 variant="secondary"
                 icon="copy"
                 className={styles.copy}
-                onClick={() => void copyAddress(service)}
+                onClick={() => void copyAddress(url, service.name)}
               >
                 {t('services.detail.copy')}
               </Button>
@@ -86,6 +91,31 @@ export function ServiceDetail({ service, fetchedAt, status }: ServiceDetailProps
           )}
         </div>
         {url !== null && <p className={styles.address}>{url}</p>}
+        {lan && (
+          <div className={styles.lan}>
+            <div className={styles.lanAddress}>
+              <span>{t('services.detail.lan')}</span>
+              <AppLink href={lan.url} className={styles.lanLink}>
+                {lan.url}
+              </AppLink>
+              {lan.stale && lan.updatedAt && (
+                <time className={styles.lanStale} dateTime={lan.updatedAt} title={lan.updatedAt}>
+                  {t('services.detail.lanStale', {
+                    age: formatDuration((now - Date.parse(lan.updatedAt)) / 1000, 1),
+                  })}
+                </time>
+              )}
+            </div>
+            <Button
+              variant="secondary"
+              icon="copy"
+              aria-label={t('services.detail.copyLan')}
+              onClick={() => void copyAddress(lan.url, service.name)}
+            >
+              {t('services.detail.copy')}
+            </Button>
+          </div>
+        )}
       </div>
 
       <div className={styles.layout} data-single={!features.containers || undefined}>

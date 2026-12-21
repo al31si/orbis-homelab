@@ -32,6 +32,7 @@ import type { ControlCenterApi } from './core/control-center-api.js';
 import { deriveFeatures } from './features.js';
 import { type T as Translator, createTranslator } from './i18n/index.js';
 import { type Integration, createIntegrations } from './integrations/index.js';
+import { LanResolver } from './lan.js';
 import { Collector } from './lib/collector.js';
 import { errorMessage } from './lib/http.js';
 import { JsonStore } from './lib/store.js';
@@ -124,6 +125,7 @@ export class ControlCenter implements ControlCenterApi {
   }[] = [];
   private readonly extensions = new Map<string, ExtensionParts>();
   private readonly engine: AlertEngine;
+  private readonly lan: LanResolver;
   private evalTimer: NodeJS.Timeout | undefined;
   private started = false;
 
@@ -134,6 +136,7 @@ export class ControlCenter implements ControlCenterApi {
     private readonly store: JsonStore<AlertState>,
   ) {
     const { config, services } = opts;
+    this.lan = new LanResolver(config.lan, opts.log);
     this.flags = deriveFeatures(config, services);
     this.appInfo = buildAppInfo(config, services.services, t);
     this.engine = new AlertEngine(store, config.alerts.graceSeconds * 1000, opts.onNotification, t);
@@ -268,6 +271,7 @@ export class ControlCenter implements ControlCenterApi {
 
   start(): void {
     this.started = true;
+    this.lan.start();
     this.engine.logStartup(this.appInfo.name, VERSION);
     for (const c of this.allCollectors()) c.start();
     this.evalTimer = setInterval(() => this.runEvaluation(), EVALUATION_INTERVAL_MS);
@@ -275,6 +279,7 @@ export class ControlCenter implements ControlCenterApi {
   }
 
   stop(): void {
+    this.lan.stop();
     for (const c of this.allCollectors()) c.stop();
     clearInterval(this.evalTimer);
   }
@@ -448,6 +453,7 @@ export class ControlCenter implements ControlCenterApi {
       containers,
       probes: this.probeCollector?.value ?? {},
       readings: this.readings(),
+      lan: this.lan,
       t: this.t,
     });
   }
